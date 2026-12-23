@@ -54,13 +54,19 @@ public final class Native {
         MemoryLayout[] parameters = Arrays.stream(method.getParameterTypes())
                 .map(Native::layout)
                 .toArray(MemoryLayout[]::new);
-        FunctionDescriptor signature = FunctionDescriptor.of(layout(method.getReturnType()), parameters);
+        Class<?> returnType = method.getReturnType();
+        FunctionDescriptor signature = returnType == void.class
+                ? FunctionDescriptor.ofVoid(parameters)
+                : FunctionDescriptor.of(layout(returnType), parameters);
         return linker.downcallHandle(library.findOrThrow(method.getName()), signature);
     }
 
     private static ValueLayout layout(Class<?> type) {
         if (type == int.class) {
             return ValueLayout.JAVA_INT;
+        }
+        if (type == long.class) {
+            return ValueLayout.JAVA_LONG;
         }
         if (type == double.class) {
             return ValueLayout.JAVA_DOUBLE;
