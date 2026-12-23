@@ -211,3 +211,29 @@ calculate(2, 3.5, 4.0f) = 16.0
 - [Linker](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/foreign/Linker.html)
 - [MethodHandle](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/invoke/MethodHandle.html)
 - [Java Native Access (JNA)](https://github.com/java-native-access/jna)
+
+## Решение
+
+### Публичный API
+
+- `Native.load(Path path, Class<T> libraryInterface)` загружает библиотеку из файла и возвращает реализацию интерфейса `T`.
+- `Native.load(String libraryName, Class<T> libraryInterface)` делает то же по имени библиотеки, например `libm.so.6`.
+- `@NativeName("hypot")` задаёт имя экспортируемой функции. Без аннотации используется имя Java-метода.
+
+### Преобразование типов
+
+| Java | C | FFM |
+|---|---|---|
+| `int` | `int32_t` | `JAVA_INT` |
+| `long` | `int64_t` | `JAVA_LONG` |
+| `float` | `float` | `JAVA_FLOAT` |
+| `double` | `double` | `JAVA_DOUBLE` |
+| `void` | `void` | `FunctionDescriptor.ofVoid(...)`, только для результата |
+| `String` | `const char *` | `ADDRESS`, только для аргументов |
+
+### Ограничения
+
+- Поддерживаются только типы из таблицы.
+- Строковый аргумент должен быть ASCII-строкой без символов `\0`. Пустая строка допустима. Значение `null` отклоняется.
+- Память строки доступна до завершения вызова. Нативная функция должна использовать указатель только во время вызова.
+- Java-сигнатура должна совпадать с объявлением функции в C по типам, порядку аргументов и результату. За соответствие отвечает автор интерфейса.
