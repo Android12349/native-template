@@ -8,9 +8,11 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
@@ -63,14 +65,14 @@ public final class Native {
 
                     MethodHandle handle = handles.computeIfAbsent(
                             method, key -> bind(library, linker, libraryDescription, key));
-                    return handle.invokeWithArguments(args);
+                    return invoke(handle, args);
                 });
         return libraryInterface.cast(proxy);
     }
 
     private static MethodHandle bind(SymbolLookup library, Linker linker, String libraryDescription, Method method) {
         MemoryLayout[] parameters = Arrays.stream(method.getParameterTypes())
-                .map(type -> layout(type, method))
+                .map(type -> type == String.class ? ValueLayout.ADDRESS : layout(type, method))
                 .toArray(MemoryLayout[]::new);
         Class<?> returnType = method.getReturnType();
         FunctionDescriptor signature = returnType == void.class
@@ -82,6 +84,30 @@ public final class Native {
                 "Native function '" + symbolName + "' not found in library '" + libraryDescription
                         + "' for Java method " + method.toGenericString()));
         return linker.downcallHandle(address, signature);
+    }
+
+    private static Object invoke(MethodHandle handle, Object[] args) throws Throwable {
+        MethodType type = handle.type();
+        if (!type.parameterList().contains(MemorySegment.class)) {
+            return handle.invokeWithArguments(args);
+        }
+
+        try (Arena arena = Arena.ofConfined()) {
+            Object[] nativeArgs = args.clone();
+            for (int i = 0; i < nativeArgs.length; i++) {
+                if (type.parameterType(i) == MemorySegment.class) {
+                    nativeArgs[i] = allocateAscii(arena, (String) args[i]);
+                }
+            }
+            return handle.invokeWithArguments(nativeArgs);
+        }
+    }
+
+    private static MemorySegment allocateAscii(Arena arena, String text) {
+        if (text == null || text.chars().anyMatch(character -> character == 0 || character > 0x7f)) {
+            throw new IllegalArgumentException("Expected a non-null ASCII string without NUL characters");
+        }
+        return arena.allocateFrom(text, StandardCharsets.US_ASCII);
     }
 
     private static ValueLayout layout(Class<?> type, Method method) {
