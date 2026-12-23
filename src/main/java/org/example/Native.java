@@ -14,17 +14,27 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 public final class Native {
     private Native() {
     }
 
     public static <T> T load(Path path, Class<T> libraryInterface) {
+        return load(path.toString(), libraryInterface, arena -> SymbolLookup.libraryLookup(path, arena));
+    }
+
+    public static <T> T load(String libraryName, Class<T> libraryInterface) {
+        return load(libraryName, libraryInterface, arena -> SymbolLookup.libraryLookup(libraryName, arena));
+    }
+
+    private static <T> T load(String libraryDescription, Class<T> libraryInterface,
+                              Function<Arena, SymbolLookup> lookup) {
         if (!libraryInterface.isInterface()) {
             throw new IllegalArgumentException("Expected an interface: " + libraryInterface.getName());
         }
 
-        SymbolLookup library = SymbolLookup.libraryLookup(path, Arena.ofAuto());
+        SymbolLookup library = lookup.apply(Arena.ofAuto());
         Linker linker = Linker.nativeLinker();
         Map<Method, MethodHandle> handles = new ConcurrentHashMap<>();
 
@@ -36,7 +46,7 @@ public final class Native {
                         return switch (method.getName()) {
                             case "equals" -> instance == args[0];
                             case "hashCode" -> System.identityHashCode(instance);
-                            case "toString" -> libraryInterface.getName() + " loaded from " + path;
+                            case "toString" -> libraryInterface.getName() + " loaded from " + libraryDescription;
                             default -> throw new AssertionError(method);
                         };
                     }
@@ -58,7 +68,9 @@ public final class Native {
         FunctionDescriptor signature = returnType == void.class
                 ? FunctionDescriptor.ofVoid(parameters)
                 : FunctionDescriptor.of(layout(returnType), parameters);
-        return linker.downcallHandle(library.findOrThrow(method.getName()), signature);
+        NativeName nativeName = method.getAnnotation(NativeName.class);
+        String symbolName = nativeName == null ? method.getName() : nativeName.value();
+        return linker.downcallHandle(library.findOrThrow(symbolName), signature);
     }
 
     private static ValueLayout layout(Class<?> type) {
